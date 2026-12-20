@@ -18,7 +18,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -34,17 +34,44 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Install Android SDK Packages
+      - name: Install SDK Packages
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Build Debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Locate Android Project
+        id: locate
+        shell: bash
+        run: |
+          APP_FILE=$(find . -type f \
+            -path '*/app/build.gradle' \
+            -not -path '*/.gradle/*' | head -n 1)
 
-      - name: Upload APK Artifact
+          if [ -z "$APP_FILE" ]; then
+            echo "ERROR: app/build.gradle not found!"
+            find . -maxdepth 4 -type f
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$(dirname "$APP_FILE")")
+
+          if [ ! -f "$PROJECT_DIR/settings.gradle" ] && \
+             [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
+            echo "ERROR: settings.gradle missing!"
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Android project found: $PROJECT_DIR"
+
+      - name: Build Debug APK
+        run: |
+          gradle -p "$PROJECT_DIR" \
+            --no-daemon assembleDebug
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXUS-HUD-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: NEXUS-HUD-APK
+          path: '**/app/build/outputs/apk/debug/app-debug.apk'
           if-no-files-found: error
           retention-days: 14
